@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>图纸集</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header>
+    <div class="brand">图纸集</div>
+    <select id="project-select"></select>
+    <button id="new-project" type="button">新建工程</button>
+    <button id="open-package" type="button">打开工程包</button>
+    <span id="status"></span>
+  </header>
+  <div class="workspace">
+    <aside>
+      <div class="row">
+        <button type="button" id="mode-workshop" class="on">按车间</button>
+        <button type="button" id="mode-discipline">按专业</button>
+      </div>
+      <div id="tree"></div>
+    </aside>
+    <main>
+      <div class="toolbar">
+        <button type="button" id="import-file">导入来图</button>
+        <button type="button" id="snapshot">提交一套</button>
+        <button type="button" id="compare">版本对比</button>
+        <button type="button" id="export">汇编导出</button>
+        <label class="side">左右并排 <input id="side-by-side" type="checkbox"></label>
+      </div>
+      <div id="stage">
+        <div id="view-single"></div>
+        <div id="view-split" hidden>
+          <div id="view-left"></div>
+          <div id="view-right"></div>
+        </div>
+      </div>
+      <p id="warnings"></p>
+    </main>
+    <section id="detail">
+      <h2>图纸</h2>
+      <p class="hint">先选择左侧的一张图。身份是车间、专业和图号，版本挂在这张图下面。多套来图用「提交一套」，只给有差异的图开新版本。</p>
+      <div id="detail-body"></div>
+    </section>
+  </div>
+  <dialog id="dialog"></dialog>
+  <script src="/static/app.js"></script>
+</body>
+</html>
