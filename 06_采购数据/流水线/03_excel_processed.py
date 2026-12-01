@@ -1,7 +1,8 @@
-#!/usr/bin/env python3,.
+#!/usr/bin/env py,hon3,.
 """
 步骤3：读取 EXTRACT_DIR（B_采购部采购台账_extract）去重后的台账
 → 列映射/项目匹配/日期 → 写出 STD_DIR（C_std）/*_processed.xlsx。
+支持指定输入目录；自定义目录递归扫描，输出到同级的 <目录名>_std。
 
 不做：
 - 单位纠错/补全
@@ -502,7 +503,14 @@ def clear_output_dir(output_dir: Path) -> int:
     return removed_count
 
 
-def process_one(file_path: Path, projects: list[dict], match_db) -> tuple[bool, str]:
+def process_one(
+    file_path: Path,
+    projects: list[dict],
+    match_db,
+    *,
+    input_dir: Path = EXTRACT_DIR,
+    output_dir: Path = STD_DIR,
+) -> tuple[bool, str]:
     print(f"\n处理: {file_path.name}")
     raw_name = extract_project_name(file_path.name)
     matched = resolve_project(raw_name, projects, match_db)
@@ -554,7 +562,8 @@ def process_one(file_path: Path, projects: list[dict], match_db) -> tuple[bool, 
             df.loc[empty, "年月"] = file_ym
             print(f"  ✓ 年月兜底 {int(empty.sum())} 行 -> {file_ym}")
 
-    out_path = STD_DIR / f"{file_path.stem}{OUTPUT_SUFFIX}.xlsx"
+    relative_parent = file_path.relative_to(input_dir).parent
+    out_path = output_dir / relative_parent / f"{file_path.stem}{OUTPUT_SUFFIX}.xlsx"
     write_output(df, out_path)
     print(f"  ✓ {out_path.name}  ({len(df)} 行)")
     return True, ""
@@ -564,6 +573,13 @@ def main(argv: list[str] | None = None) -> None:
     import argparse
 
     parser = argparse.ArgumentParser(description="采购台账 Excel 格式标准化 → std")
+    parser.add_argument(
+        "input_dir",
+        nargs="?",
+        type=Path,
+        default=EXTRACT_DIR,
+        help=f"自定义输入目录（递归处理，输出到同级 <目录名>_std）；默认: {EXTRACT_DIR}",
+    )
     parser.add_argument(
         "--no-prompt",
         action="store_true",
@@ -576,20 +592,34 @@ def main(argv: list[str] | None = None) -> None:
     )
     args = parser.parse_args(argv)
 
-    if not EXTRACT_DIR.is_dir():
-        raise FileNotFoundError(f"提取目录不存在: {EXTRACT_DIR}")
-    removed_count = clear_output_dir(STD_DIR)
+    input_dir = args.input_dir.expanduser().resolve()
+    default_input_dir = EXTRACT_DIR.expanduser().resolve()
+    is_custom_input = input_dir != default_input_dir
+    output_dir = (
+        input_dir.with_name(f"{input_dir.name}_std") if is_custom_input else STD_DIR
+    ).expanduser().resolve()
 
-    print(f"输入(提取): {EXTRACT_DIR}")
-    print(f"输出(标准): {STD_DIR}")
-    print(f"已清理输出目录中的 {removed_count} 个旧文件/子目录")
+    if not input_dir.is_dir():
+        raise FileNotFoundError(f"输入目录不存在: {input_dir}")
+    if is_custom_input:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        removed_count = 0
+    else:
+        removed_count = clear_output_dir(output_dir)
+
+    print(f"输入目录: {input_dir}")
+    print(f"输出目录: {output_dir}")
+    if is_custom_input:
+        print("自定义输出目录不会清理旧内容；同名结果会覆盖，子目录结构会保留")
+    else:
+        print(f"已清理输出目录中的 {removed_count} 个旧文件/子目录")
     print(f"项目匹配: {MATCH_DB_PATH}")
     print(f"弹窗: {'关闭' if args.no_prompt else ('强制' if args.force_prompt else '仅新未匹配')}")
 
     projects = load_project_config()
     match_db = _matcher.load_or_init_db(str(MATCH_DB_PATH), projects)
 
-    files = list_excels(EXTRACT_DIR, recursive=False)
+    files = list_excels(input_dir, recursive=is_custom_input)
     if not files:
         print("未发现 Excel，结束")
         return
@@ -621,7 +651,13 @@ def main(argv: list[str] | None = None) -> None:
     skipped = []
     print(f"\n扫描到 {len(files)} 个文件，开始格式标准化…")
     for f in files:
-        success, reason = process_one(f, projects, match_db)
+        success, reason = process_one(
+            f,
+            projects,
+            match_db,
+            input_dir=input_dir,
+            output_dir=output_dir,
+        )
         if success:
             ok += 1
         else:
@@ -632,7 +668,7 @@ def main(argv: list[str] | None = None) -> None:
     print(f"\n完成: 成功 {ok}，跳过/失败 {skip}")
     for path, reason in skipped:
         print(f"  - {path.name}: {reason}")
-    print(f"输出目录: {STD_DIR}")
+    print(f"输出目录: {output_dir}")
 
 
 if __name__ == "__main__":
