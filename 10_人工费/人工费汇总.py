@@ -20,9 +20,9 @@ if str(_CODE_ROOT) not in sys.path:
 
 from common.project import (
     build_standard_projects_from_dataframe,
-    is_unmatched_alias,
     load_or_init_db,
     match_project,
+    prompt_unmatched_project_mappings,
     save_db,
 )
 from common.excel import apply_common_excel_layout
@@ -451,10 +451,36 @@ def main():
                 )
             return ("", raw_name, "")
 
+        original_project_names = df['项目名称'].astype(str).str.strip()
         standardized = df['项目名称'].apply(standardize_project_name)
         df['项目编码'] = standardized.apply(lambda x: x[0])
         df['项目名称'] = standardized.apply(lambda x: x[1])
         df['项目状态'] = standardized.apply(lambda x: x[2])
+
+        unmatched_mask = (
+            (df['项目编码'] == '')
+            & (df['项目名称'] == original_project_names)
+        )
+        unmatched_raw_names = df.loc[unmatched_mask, '项目名称'].unique().tolist()
+        unmatched_raw_names = [
+            name for name in unmatched_raw_names
+            if name.strip().lower() not in INVALID_PROJECT_NAMES
+        ]
+
+        if unmatched_raw_names:
+            print(f"⚠️ 有 {len(unmatched_raw_names)} 个项目未自动匹配，弹窗手动选择...")
+            manual_map = prompt_unmatched_project_mappings(
+                unmatched_raw_names, match_db, db_path=Config.MATCH_DB_PATH
+            )
+            for raw_name, std_name in manual_map.items():
+                if not std_name:
+                    continue
+                row_mask = original_project_names == raw_name
+                hit = match_project(raw_name, match_db)
+                if hit:
+                    df.loc[row_mask, '项目编码'] = hit.get('project_code', '') or ''
+                    df.loc[row_mask, '项目名称'] = hit.get('project_name', std_name) or std_name
+                    df.loc[row_mask, '项目状态'] = hit.get('target_status', '') or ''
 
         save_db(Config.MATCH_DB_PATH, match_db)
         print("✅ 项目名称标准化完成（共享匹配库）")
