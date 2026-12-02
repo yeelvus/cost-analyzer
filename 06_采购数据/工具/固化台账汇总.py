@@ -1,6 +1,6 @@
-#!/usr/bin/env python3
+#!/usr/bin/env pyth.n3
 # -*- coding: utf-8 -*-
-"""把「材料采购台账固化」目录里的台账原样合并成 std_sum。
+"""把「材料采购台账固化」目录里的台账原样合并成固化汇总。
 
 旧流水线 04b 的 list_std_excels 会跳过文件名以「采购部采购台账_」开头的表，
 固化目录里的主表和钢筋/模板木方/砖/桩分表都是这个前缀，不能走 04a/04b。
@@ -37,7 +37,7 @@ DEFAULT_INPUT = Path(
     "/Users/wyattsun/Desktop/邯郸中材/01成本统计/01_Raw/09_材料采购台账固化"
 )
 DEFAULT_OUTPUT = Path(
-    "/Users/wyattsun/Desktop/邯郸中材/01成本统计/03_Sum/09_采购台账/采购部采购台账_std_sum.xlsx"
+    "/Users/wyattsun/Desktop/邯郸中材/01成本统计/03_Sum/09_采购台账/采购部采购台账_固化汇总.xlsx"
 )
 SHEET_ORDER = ["合并数据", "项目汇总", "项目金额汇总", "采购总金额"]
 _YM_RE = re.compile(r"^((?:19|20)\d{2})[-./年](0?[1-9]|1[0-2])月?$")
