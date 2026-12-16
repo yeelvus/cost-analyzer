@@ -1,6 +1,7 @@
-#!/usr/bin/env python3
+#!/usr/bin/env p.thon3
 """
-01_Raw/02_成本统计收集 与 02_Std/02_成本统计收集 双向同步。
+0_成本统计收集_raw（兼容 2026年/2026年08月）与
+02_Std/02_成本统计收集 双向同步。
 
 默认流程：
 1. 把 STD 里已有文件按原文件名回写到 RAW 对应月份文件夹（覆盖 RAW 同名文件，保留 STD 上的修改）
@@ -30,7 +31,13 @@ from pathlib import Path
 _CODE_ROOT = Path(__file__).resolve().parents[1]
 if str(_CODE_ROOT) not in sys.path:
     sys.path.insert(0, str(_CODE_ROOT))
-from common.paths import find_named_dir, month_label_from_dirname, raw_data_path, std_data_path  # noqa: E402
+from common.paths import (  # noqa: E402
+    find_month_dirs,
+    find_named_dir,
+    month_label_from_dirname,
+    raw_data_path,
+    std_data_path,
+)
 
 # 原始成本统计在 0_Raw/2_成本统计收集；未迁移时回退旧 raw 目录
 SRC = raw_data_path(
@@ -145,10 +152,21 @@ def month_folder_name(yyyymm: str) -> str:
 
 
 def resolve_month_dir(parent: Path, yyyymm: str) -> Path:
-    """已有 1_2026年08月 或 2026年08月 都算同一月份。"""
+    """兼容根目录月份和「年份/月份」两种目录结构。"""
     label = month_folder_name(yyyymm)
-    found = find_named_dir(parent, label)
-    return found if found is not None else parent / label
+    for month_label, month_dir in find_month_dirs(parent):
+        if month_label == label:
+            return month_dir
+
+    year_label = f"{yyyymm[:4]}年"
+    year_dir = find_named_dir(parent, year_label)
+    if year_dir is not None:
+        for month_label, month_dir in find_month_dirs(year_dir):
+            if month_label == label:
+                return month_dir
+        return year_dir / label
+
+    return parent / year_label / label
 
 
 def existing_projects_in_dst(dst: Path) -> dict[str, Path]:
