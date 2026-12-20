@@ -35,6 +35,10 @@ except Exception:
     SUMMARY_INPUT_ROOT = _DATA_ROOT / "E_采购部采购台账_sum"
     ANALYSIS_OUTPUT_ROOT = _PROJECT_ROOT / "0_html" / "采购数据分析"
 INPUT_GLOB = "*std_sum*.xlsx"
+DEFAULT_INPUT_FILE = Path(
+    "/Users/wyattsun/Desktop/邯郸中材/01成本统计/03_Sum/09_采购台账/"
+    "采购部采购台账_固化汇总.xlsx"
+)
 DEFAULT_SHEET_NAME = "合并数据"
 OUTPUT_EXCEL_SUFFIX = "_钢筋价格趋势分析"
 OUTPUT_HTML_SUFFIX = "_钢筋价格趋势分析"
@@ -309,7 +313,7 @@ def parse_args():
         "input_file",
         nargs="?",
         default="",
-        help="输入 Excel 文件；不传时自动读取 C_数据分析 下最新 *_材料采购_merged_标准化汇总.xlsx",
+        help=f"输入 Excel 文件；不传时优先读取 {DEFAULT_INPUT_FILE}",
     )
     parser.add_argument("--sheet", default=DEFAULT_SHEET_NAME, help="工作表名，默认 合并数据")
     parser.add_argument("--excel-suffix", default=OUTPUT_EXCEL_SUFFIX, help="输出 Excel 后缀")
@@ -904,10 +908,16 @@ def main():
     if args.input_file:
         input_file = Path(args.input_file).expanduser().resolve()
     else:
-        latest = find_latest_summary_file()
-        if latest is None:
-            raise FileNotFoundError(f"未在 {SUMMARY_INPUT_ROOT} 找到 {INPUT_GLOB}")
-        input_file = latest.resolve()
+        if DEFAULT_INPUT_FILE.is_file():
+            input_file = DEFAULT_INPUT_FILE.resolve()
+        else:
+            latest = find_latest_summary_file()
+            if latest is None:
+                raise FileNotFoundError(
+                    f"默认文件不存在: {DEFAULT_INPUT_FILE}；"
+                    f"且未在 {SUMMARY_INPUT_ROOT} 找到 {INPUT_GLOB}"
+                )
+            input_file = latest.resolve()
 
     if not input_file.exists():
         raise FileNotFoundError(f"未找到输入文件: {input_file}")
