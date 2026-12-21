@@ -78,7 +78,6 @@ from machine.validate import (
     resolve_single_withholding,
     validate_overtime_fee,
     validate_settlement_amount,
-    validate_total_amount,
     withhold_tax_amount,
 )
 
@@ -366,10 +365,7 @@ def main(excel_path_override=None, output_basename_override=None):
                     "结算费用错误行数": 0,
                     "结算费用错误率(%)": 0,
                     "结算费用差异金额(泰铢)": 0,
-                    "本次费用合计错误行数": 0,
-                    "本次费用合计错误率(%)": 0,
-                    "本次费用合计差异金额(泰铢)": 0,
-                    "付款金额(泰铢)": 0,
+                    "增值税7%合计(泰铢)": 0,
                     "预扣税合计(泰铢)": 0,
                     "费用合计(泰铢)": 0
                 })
@@ -403,7 +399,6 @@ def main(excel_path_override=None, output_basename_override=None):
                 "增值税7%": ["增值税", "增值税7%", "增值税7％"],
                 "机具租赁预扣税3%": ["预扣税", "机具租赁预扣税", "机具租赁预扣税3%", "机具租赁预扣税3％", "机具租赁预 扣税"],
                 "机具租赁预扣税5%": ["机具租赁预扣税5%", "机具租赁预扣税5％"],
-                "本次费用合计": ["本次费用合计", "本次费用合计（泰铢）", "本次费用合计(泰铢)", "本次费用合计 （泰铢）", "费用合计", "费用 合计"],
                 "使用日期": ["使用日期", "使用时间"],
                 "出租单位": ["出租单位"],
                 "月份": ["月份"],
@@ -436,14 +431,12 @@ def main(excel_path_override=None, output_basename_override=None):
             # 1. 结算费用 = 台班费 × 台班数 + 加班费 + 运费
             # 2. 增值税7% = 结算费用 × 0.07
             # 3. 预扣税只取一种：已有 5% 时不补 3%；两种都空时才按结算费用 × 0.03 补 3%
-            # 4. 本次费用合计 = 结算费用 + 增值税 - 预扣税（付款金额）
-            # 5. 成本金额 = 本次费用合计 + 预扣税（成本不扣预扣税）
+            # 4. 成本金额 = 结算费用 + 增值税7% + 预扣税合计（不使用原表“本次费用合计”）
             print(f"  正在检查并重新计算费用...")
             
             settlement_recalc = 0
             vat_recalc = 0
             tax_recalc = 0
-            fee_recalc = 0
 
             def write_recalc_value(target_df, row_idx, col_name, numeric_value):
                 try:
@@ -497,19 +490,12 @@ def main(excel_path_override=None, output_basename_override=None):
                     write_recalc_value(df, idx, "机具租赁预扣税3%", calc_tax3)
                     tax3 = calc_tax3
                     tax_recalc += 1
-                
-                # 第四步：重新计算"本次费用合计"
-                current_fee = safe_to_float(df.iloc[idx]["本次费用合计"])
-                if current_fee == 0 and settlement != 0:
-                    calculated_fee = settlement + vat - tax3 - tax5
-                    write_recalc_value(df, idx, "本次费用合计", calculated_fee)
-                    fee_recalc += 1
             
-            if settlement_recalc > 0 or vat_recalc > 0 or tax_recalc > 0 or fee_recalc > 0:
-                print(f"  ✓ 重新计算: 结算费用{settlement_recalc}行, 增值税{vat_recalc}行, 预扣税{tax_recalc}行, 费用合计{fee_recalc}行")
+            if settlement_recalc > 0 or vat_recalc > 0 or tax_recalc > 0:
+                print(f"  ✓ 重新计算: 结算费用{settlement_recalc}行, 增值税{vat_recalc}行, 预扣税{tax_recalc}行")
             
             # 过滤空行：保留序号有效的行，或保留序号为空但有关键费用数据的行
-            key_cols = ["台班费_泰铢", "本次结算台班", "加班费", "结算费用_泰铢", "本次费用合计"]
+            key_cols = ["台班费_泰铢", "本次结算台班", "加班费", "结算费用_泰铢"]
             
             # 先保留序号有效的行
             has_seq = df["序号"].notna() & (df["序号"].astype(str).str.strip() != "")
@@ -538,10 +524,7 @@ def main(excel_path_override=None, output_basename_override=None):
                     "结算费用错误行数": 0,
                     "结算费用错误率(%)": 0,
                     "结算费用差异金额(泰铢)": 0,
-                    "本次费用合计错误行数": 0,
-                    "本次费用合计错误率(%)": 0,
-                    "本次费用合计差异金额(泰铢)": 0,
-                    "付款金额(泰铢)": 0,
+                    "增值税7%合计(泰铢)": 0,
                     "预扣税合计(泰铢)": 0,
                     "费用合计(泰铢)": 0
                 })
@@ -654,10 +637,10 @@ def main(excel_path_override=None, output_basename_override=None):
             
             df["标准型号规格"] = df.apply(map_model, axis=1)
             
-            # 付款金额已扣预扣税；成本金额把预扣税加回
-            sheet_payment = df.apply(lambda row: safe_to_float(row.get("本次费用合计", 0)), axis=1).sum()
+            # 成本金额 = 结算费用_泰铢 + 增值税7% + 预扣税合计
+            sheet_vat = df["增值税7%"].apply(safe_to_float).sum()
             sheet_tax = df.apply(withhold_tax_amount, axis=1).sum()
-            sheet_total = sheet_payment + sheet_tax
+            sheet_total = df.apply(cost_amount, axis=1).sum()
             
             all_data.append(df)
             
@@ -668,15 +651,12 @@ def main(excel_path_override=None, output_basename_override=None):
             # 统计有数据的行数
             overtime_count = (df["加班费"].apply(safe_to_float) != 0).sum()
             settlement_count = (df["结算费用_泰铢"].apply(safe_to_float) != 0).sum()
-            total_count = (df["本次费用合计"].apply(safe_to_float) != 0).sum()
             
             # 统计验算错误的行数和金额差异
             overtime_error_rows = 0
             settlement_error_rows = 0
-            total_error_rows = 0
             overtime_diff_sum = 0.0
             settlement_diff_sum = 0.0
-            total_diff_sum = 0.0
             
             for idx in range(len(df)):
                 row = df.iloc[idx]
@@ -694,18 +674,11 @@ def main(excel_path_override=None, output_basename_override=None):
                     # 选择差异较小的计算方式
                     diff = min(abs(actual - calc1), abs(actual - calc2))
                     settlement_diff_sum += diff
-                
-                # 检查本次费用合计错误
-                is_correct, actual, calculated = validate_total_amount(row)
-                if not is_correct:
-                    total_error_rows += 1
-                    total_diff_sum += abs(actual - calculated)
             
             # 计算错误率
             data_rows = len(df)
             overtime_error_rate = (overtime_error_rows / data_rows * 100) if data_rows > 0 else 0
             settlement_error_rate = (settlement_error_rows / data_rows * 100) if data_rows > 0 else 0
-            total_error_rate = (total_error_rows / data_rows * 100) if data_rows > 0 else 0
             
             # 添加报告数据
             report_data.append({
@@ -724,15 +697,11 @@ def main(excel_path_override=None, output_basename_override=None):
                 "结算费用错误行数": settlement_error_rows,
                 "结算费用错误率(%)": round(settlement_error_rate, 2),
                 "结算费用差异金额(泰铢)": round(settlement_diff_sum, 2),
-                "本次费用合计错误行数": total_error_rows,
-                "本次费用合计错误率(%)": round(total_error_rate, 2),
-                "本次费用合计差异金额(泰铢)": round(total_diff_sum, 2),
                 "加班费行数": overtime_count,
                 "加班费合计(泰铢)": round(overtime_fee_total, 2),
                 "结算费用行数": settlement_count,
                 "结算费用合计(泰铢)": round(settlement_total, 2),
-                "本次费用行数": total_count,
-                "付款金额(泰铢)": round(sheet_payment, 2),
+                "增值税7%合计(泰铢)": round(sheet_vat, 2),
                 "预扣税合计(泰铢)": round(sheet_tax, 2),
                 "费用合计(泰铢)": round(sheet_total, 2)
             })
@@ -1042,17 +1011,17 @@ def main(excel_path_override=None, output_basename_override=None):
     refreshed_year_month_count = (summary_df["年月"] != "").sum()
     print(f"✅ 已按最新月份信息重算年月列，成功解析 {refreshed_year_month_count}/{len(summary_df)} 行")
     
-    # 预扣税单独汇总；成本金额 = 付款金额 + 预扣税，供后续成本计算使用
+    # 预扣税单独汇总；成本金额 = 结算费用_泰铢 + 增值税7% + 预扣税合计
     summary_df["预扣税合计"] = summary_df.apply(withhold_tax_amount, axis=1)
     summary_df["成本金额"] = summary_df.apply(cost_amount, axis=1)
 
-    # 调整列顺序（基础字段统一为：项目编码、项目名称）
+    # 调整列顺序（基础字段统一为：项目编码、项目名称；不输出原表“本次费用合计”）
     col_order = [
         "项目编码", "项目名称", "标准机具种类", "标准型号规格",
         "序号", "台班费_泰铢", "本次结算台班",
         "加班小时", "加班费", "进出场费运费", "移动费拆装费", "结算费用_泰铢",
         "增值税7%", "机具租赁预扣税3%", "机具租赁预扣税5%", "预扣税合计",
-        "本次费用合计", "成本金额",
+        "成本金额",
         "使用日期", "出租单位", "月份", "年月", "备注", "月租金额_泰铢", "日租金额_泰铢", "备注加班费单价"
     ]
     
@@ -1069,19 +1038,22 @@ def main(excel_path_override=None, output_basename_override=None):
     print(f"重新排序后的列: {list(summary_df.columns)}")
 
     # 5. 计算汇总金额并验证
-    # 费用合计是成本口径：付款金额 + 预扣税，不再扣除预扣税
-    summary_payment = summary_df["本次费用合计"].apply(safe_to_float).sum()
+    # 成本金额 = 结算费用_泰铢 + 增值税7% + 预扣税合计
+    summary_settlement = summary_df["结算费用_泰铢"].apply(safe_to_float).sum()
+    summary_vat = summary_df["增值税7%"].apply(safe_to_float).sum()
     summary_tax = summary_df["预扣税合计"].apply(safe_to_float).sum()
     summary_total = summary_df["成本金额"].apply(safe_to_float).sum()
-    report_payment = sum(item.get("付款金额(泰铢)", 0) for item in report_data if item["状态"] == "成功")
+    report_settlement = sum(item.get("结算费用合计(泰铢)", 0) for item in report_data if item["状态"] == "成功")
+    report_vat = sum(item.get("增值税7%合计(泰铢)", 0) for item in report_data if item["状态"] == "成功")
     report_tax = sum(item.get("预扣税合计(泰铢)", 0) for item in report_data if item["状态"] == "成功")
     report_total = sum(item.get("费用合计(泰铢)", 0) for item in report_data if item["状态"] == "成功")
     
     print(f"\n{'='*60}")
-    print(f"金额验证（成本 = 付款金额 + 预扣税）：")
+    print(f"金额验证（成本金额 = 结算费用 + 增值税7% + 预扣税合计）：")
     print(f"  各sheet成本合计: {report_total:,.2f} 泰铢")
     print(f"  汇总表成本合计: {summary_total:,.2f} 泰铢")
-    print(f"  付款金额合计: {summary_payment:,.2f} 泰铢")
+    print(f"  结算费用合计: {summary_settlement:,.2f} 泰铢")
+    print(f"  增值税7%合计: {summary_vat:,.2f} 泰铢")
     print(f"  预扣税合计: {summary_tax:,.2f} 泰铢")
     if abs(summary_total - report_total) < 0.01:
         print(f"  ✅ 金额验证通过，差异: {abs(summary_total - report_total):.2f} 泰铢")
@@ -1093,7 +1065,6 @@ def main(excel_path_override=None, output_basename_override=None):
     total_data_rows = sum(item.get("数据行数", 0) for item in report_data)
     total_overtime_errors = sum(item.get("加班费错误行数", 0) for item in report_data)
     total_settlement_errors = sum(item.get("结算费用错误行数", 0) for item in report_data)
-    total_amount_errors = sum(item.get("本次费用合计错误行数", 0) for item in report_data)
     
     report_data.append({
         "sheet名称": "【合计】",
@@ -1111,15 +1082,11 @@ def main(excel_path_override=None, output_basename_override=None):
         "结算费用错误行数": total_settlement_errors,
         "结算费用错误率(%)": round((total_settlement_errors / total_data_rows * 100) if total_data_rows > 0 else 0, 2),
         "结算费用差异金额(泰铢)": round(sum(item.get("结算费用差异金额(泰铢)", 0) for item in report_data), 2),
-        "本次费用合计错误行数": total_amount_errors,
-        "本次费用合计错误率(%)": round((total_amount_errors / total_data_rows * 100) if total_data_rows > 0 else 0, 2),
-        "本次费用合计差异金额(泰铢)": round(sum(item.get("本次费用合计差异金额(泰铢)", 0) for item in report_data), 2),
         "加班费行数": sum(item.get("加班费行数", 0) for item in report_data),
         "加班费合计(泰铢)": round(sum(item.get("加班费合计(泰铢)", 0) for item in report_data), 2),
         "结算费用行数": sum(item.get("结算费用行数", 0) for item in report_data),
-        "结算费用合计(泰铢)": round(sum(item.get("结算费用合计(泰铢)", 0) for item in report_data), 2),
-        "本次费用行数": sum(item.get("本次费用行数", 0) for item in report_data),
-        "付款金额(泰铢)": round(report_payment, 2),
+        "结算费用合计(泰铢)": round(report_settlement, 2),
+        "增值税7%合计(泰铢)": round(report_vat, 2),
         "预扣税合计(泰铢)": round(report_tax, 2),
         "费用合计(泰铢)": round(report_total, 2)
     })
@@ -1132,7 +1099,7 @@ def main(excel_path_override=None, output_basename_override=None):
         "台班费_泰铢", "本次结算台班", "加班小时", "加班费",
         "进出场费运费", "移动费拆装费", "结算费用_泰铢",
         "增值税7%", "机具租赁预扣税3%", "机具租赁预扣税5%", "预扣税合计",
-        "本次费用合计", "成本金额",
+        "成本金额",
         "月租金额_泰铢", "日租金额_泰铢", "备注加班费单价"
     ]
     
@@ -1142,7 +1109,7 @@ def main(excel_path_override=None, output_basename_override=None):
     currency_columns = [
         "台班费_泰铢", "加班费", "进出场费运费", "移动费拆装费",
         "结算费用_泰铢", "增值税7%", "机具租赁预扣税3%", "机具租赁预扣税5%",
-        "预扣税合计", "本次费用合计", "成本金额",
+        "预扣税合计", "成本金额",
         "月租金额_泰铢", "日租金额_泰铢", "备注加班费单价"
     ]
     
@@ -1151,10 +1118,11 @@ def main(excel_path_override=None, output_basename_override=None):
             summary_df[col] = summary_df[col].apply(safe_to_float)
 
     # 生成项目汇总机具费表
-    # 费用合计(泰铢) 是成本口径，等于付款金额 + 预扣税；预扣税另列，便于核对付款额
+    # 费用合计(泰铢) 为成本金额口径：结算费用 + 增值税7% + 预扣税合计
     project_summary_df = summary_df.groupby(['项目编码', '项目名称']).agg({
         '成本金额': 'sum',
-        '本次费用合计': 'sum',
+        '结算费用_泰铢': 'sum',
+        '增值税7%': 'sum',
         '机具租赁预扣税3%': 'sum',
         '机具租赁预扣税5%': 'sum',
         '预扣税合计': 'sum',
@@ -1164,7 +1132,7 @@ def main(excel_path_override=None, output_basename_override=None):
         '月份': 'nunique'
     }).round(2).reset_index()
     project_summary_df.columns = [
-        '项目编码', '项目名称', '费用合计(泰铢)', '付款金额(泰铢)',
+        '项目编码', '项目名称', '费用合计(泰铢)', '结算费用(泰铢)', '增值税7%(泰铢)',
         '预扣税3%(泰铢)', '预扣税5%(泰铢)', '预扣税合计(泰铢)',
         '使用次数', '机具种类数', '出租单位数', '覆盖月份数',
     ]
@@ -1231,7 +1199,6 @@ def main(excel_path_override=None, output_basename_override=None):
         print(f"检测到 {len(old_summary_files)} 个旧/多余汇总文件，输出成功后将删除")
     
     # 定义填充颜色
-    pink_fill = PatternFill(start_color="FFC0CB", end_color="FFC0CB", fill_type="solid")  # 粉红色：本次费用合计错误
     light_blue_fill = PatternFill(start_color="ADD8E6", end_color="ADD8E6", fill_type="solid")  # 浅蓝色：台班费/结算台班已交换
     yellow_fill = PatternFill(start_color="FFFF99", end_color="FFFF99", fill_type="solid")  # 黄色：出租单位/月份已交换
     orange_fill = PatternFill(start_color="FFD700", end_color="FFD700", fill_type="solid")  # 金色：加班费错误
@@ -1240,7 +1207,6 @@ def main(excel_path_override=None, output_basename_override=None):
     # 验证数据并记录错误
     overtime_error_count = 0
     settlement_error_count = 0
-    total_error_count = 0
     
     print(f"\n验证费用计算...")
     
@@ -1272,22 +1238,8 @@ def main(excel_path_override=None, output_basename_override=None):
     else:
         print(f"✅ 所有结算费用验证通过")
     
-    # 验证本次费用合计
-    print(f"\n3. 验证本次费用合计...")
-    for idx in range(len(summary_df)):
-        row = summary_df.iloc[idx]
-        is_correct, actual, calculated = validate_total_amount(row)
-        if not is_correct:
-            total_error_count += 1
-            print(f"  ⚠️  第 {idx+2} 行本次费用合计错误：实际={actual:.2f}，应为={calculated:.2f}，差异={abs(actual-calculated):.2f}")
-    
-    if total_error_count > 0:
-        print(f"发现 {total_error_count} 行本次费用合计计算错误，将用粉红色标注")
-    else:
-        print(f"✅ 所有本次费用合计验证通过")
-    
     # 总结
-    total_errors = overtime_error_count + settlement_error_count + total_error_count
+    total_errors = overtime_error_count + settlement_error_count
     if total_errors > 0:
         print(f"\n⚠️  共发现 {total_errors} 处计算错误")
     else:
@@ -1377,12 +1329,6 @@ def main(excel_path_override=None, output_basename_override=None):
                             if not is_correct and actual != 0:
                                 cell.fill = light_green_fill
 
-                        if col_name == "本次费用合计":
-                            cell.font = bold_font
-                            is_correct, actual, calculated = validate_total_amount(source_row)
-                            if not is_correct:
-                                cell.fill = pink_fill
-
                         if col_name == "成本金额":
                             cell.font = bold_font
 
@@ -1446,7 +1392,7 @@ def main(excel_path_override=None, output_basename_override=None):
                 cell = ws_project_summary.cell(row=row_idx, column=col_idx)
                 cell_value = cell.value
                 if col_name in (
-                    '费用合计(泰铢)', '付款金额(泰铢)',
+                    '费用合计(泰铢)', '结算费用(泰铢)', '增值税7%(泰铢)',
                     '预扣税3%(泰铢)', '预扣税5%(泰铢)', '预扣税合计(泰铢)',
                 ):
                     if isinstance(cell_value, str):
@@ -1488,7 +1434,10 @@ def main(excel_path_override=None, output_basename_override=None):
                 cell_value = cell.value
                 
                 # 为金额列设置货币格式
-                if col_name in ("费用合计(泰铢)", "付款金额(泰铢)", "预扣税合计(泰铢)"):
+                if col_name in (
+                    "费用合计(泰铢)", "结算费用合计(泰铢)",
+                    "增值税7%合计(泰铢)", "预扣税合计(泰铢)", "加班费合计(泰铢)",
+                ):
                     # 转换字符串为数字
                     if isinstance(cell_value, str):
                         try:
@@ -1534,17 +1483,18 @@ def main(excel_path_override=None, output_basename_override=None):
         if item["状态"] == "成功":
             amount_str = (
                 f"成本 {item.get('费用合计(泰铢)', 0):,.2f}"
-                f"（付款 {item.get('付款金额(泰铢)', 0):,.2f}，预扣税 {item.get('预扣税合计(泰铢)', 0):,.2f}）"
+                f"（结算 {item.get('结算费用合计(泰铢)', 0):,.2f}，增值税 {item.get('增值税7%合计(泰铢)', 0):,.2f}，预扣税 {item.get('预扣税合计(泰铢)', 0):,.2f}）"
             )
         else:
             amount_str = "0.00"
         print(f"  {status_icon} {item['sheet名称']}: {item['状态']} - {item.get('数据行数', 0)} 行 - {amount_str} 泰铢")
     print(f"\n  💰 成本合计: {report_total:,.2f} 泰铢")
-    print(f"  付款金额: {report_payment:,.2f} 泰铢")
+    print(f"  结算费用合计: {report_settlement:,.2f} 泰铢")
+    print(f"  增值税7%合计: {report_vat:,.2f} 泰铢")
     print(f"  预扣税合计: {report_tax:,.2f} 泰铢")
     print(f"\n已生成4个工作表（汇总置首）：")
-    print(f"  1. '{SUMMARY_SHEET_NAME}' - 明细；本次费用合计为付款金额，成本金额为付款金额加预扣税")
-    print(f"  2. '{PROJECT_SUMMARY_SHEET_NAME}' - 费用合计为成本，另列付款金额与预扣税")
+    print(f"  1. '{SUMMARY_SHEET_NAME}' - 明细；成本金额 = 结算费用_泰铢 + 增值税7% + 预扣税合计")
+    print(f"  2. '{PROJECT_SUMMARY_SHEET_NAME}' - 费用合计为成本，另列结算费用、增值税7%与预扣税")
     print(f"  3. '{PROJECT_MONTHLY_WIDE_SHEET_NAME}' - 各项目按年月的成本金额")
     print(f"  4. '{PROCESS_REPORT_SHEET_NAME}' - 各项目处理情况统计")
     

@@ -76,12 +76,13 @@ def withhold_tax_amount(row):
 
 
 def cost_amount(row):
-    """成本金额 = 本次费用合计 + 预扣税。
+    """成本金额 = 结算费用_泰铢 + 增值税7% + 预扣税合计。
 
-    本次费用合计是需要支付的付款金额，已经扣除预扣税。
-    做成本时预扣税也是成本，所以成本金额不再扣除预扣税。
+    汇总口径不使用原表“本次费用合计”，直接以结算费用、增值税7%与预扣税合计相加作为成本金额。
     """
-    return safe_to_float(row.get('本次费用合计', 0)) + withhold_tax_amount(row)
+    settlement = safe_to_float(row.get('结算费用_泰铢', 0))
+    vat = safe_to_float(row.get('增值税7%', 0))
+    return settlement + vat + withhold_tax_amount(row)
 
 
 def validate_total_amount(row):
